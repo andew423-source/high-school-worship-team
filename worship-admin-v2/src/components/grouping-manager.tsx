@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { removeInactiveStudentFromDraft } from "@/domain/grouping-draft";
+import { StudentStatusButton } from "@/components/student-status-button";
 import { evaluateGrouping, introducedGroupingWarnings, type GroupingRule, type GroupingStudent } from "@/domain/grouping";
 
-type Student = GroupingStudent;
+type Student = GroupingStudent & { updatedAt: string };
 type Staff = { id: string; name: string; group_leader_capable: boolean };
 type Rule = GroupingRule;
 type Version = { id: string; version_no: number; kind: "AUTO_DRAFT" | "MANUAL_DRAFT" | "CONFIRMED"; revision: number; settings_snapshot: Settings; warnings: string[]; seed: number | null };
@@ -40,6 +42,18 @@ export function GroupingManager({ termId }: { termId: string }) {
     setWarnings(data.version?.warnings ?? []);
   }, [termId]);
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
+
+  function onStudentDeactivated(studentId: string) {
+    setGroups(current => removeInactiveStudentFromDraft(current, studentId));
+    setPayload(current => current ? {
+      ...current,
+      students: current.students.filter(student => student.id !== studentId),
+      studentAssignments: current.studentAssignments.filter(item => item.term_student_id !== studentId),
+      rules: current.rules.map(rule => ({ ...rule, memberIds: rule.memberIds.filter(id => id !== studentId) })),
+    } : current);
+    setSelectedRuleStudents(current => current.filter(id => id !== studentId));
+    setMessage("학생을 비활성화했습니다. 다른 학생 이동과 스탭 배정의 수정 내용은 유지됩니다.");
+  }
 
   const unassigned = useMemo(() => payload?.students.filter((student) => !groups.some((group) => group.studentIds.includes(student.id))) ?? [], [groups, payload]);
   const filteredRuleStudents = useMemo(() => {
@@ -123,12 +137,12 @@ export function GroupingManager({ termId }: { termId: string }) {
         <button className="button button-secondary" disabled={busy} onClick={addRule}>{busy ? "추가 중" : "조건 추가"}</button></div>
       <div className="rule-list">{payload.rules.map((rule) => <div key={rule.id}><span>{ruleLabel(rule, payload.students)}</span><button className="plain-button" onClick={() => removeRule(rule.id)}>삭제</button></div>)}{!payload.rules.length ? <p className="section-description">추가된 특별 조건이 없습니다.</p> : null}</div>
     </section>
-    {groups.length ? <DndContext sensors={sensors} onDragEnd={onDragEnd}><section className="group-board section-space">{groups.map((group) => <GroupColumn key={group.id} group={group} students={payload.students} staff={payload.staff} settings={settings} onStaffChange={(staffIds) => setGroups((current) => current.map((item) => item.id === group.id ? { ...item, staffIds } : { ...item, staffIds: item.staffIds.filter((id) => !staffIds.includes(id)) }))} />)}{unassigned.length ? <div className="group-column unassigned"><h3>미배정</h3>{unassigned.map((student) => <StudentCard key={student.id} student={student} />)}</div> : null}</section></DndContext> : null}
+    {groups.length ? <DndContext sensors={sensors} onDragEnd={onDragEnd}><section className="group-board section-space">{groups.map((group) => <GroupColumn key={group.id} group={group} students={payload.students} staff={payload.staff} onStatusChanged={onStudentDeactivated} settings={settings} onStaffChange={(staffIds) => setGroups((current) => current.map((item) => item.id === group.id ? { ...item, staffIds } : { ...item, staffIds: item.staffIds.filter((id) => !staffIds.includes(id)) }))} />)}{unassigned.length ? <div className="group-column unassigned"><h3>미배정</h3>{unassigned.map((student) => <StudentCard key={student.id} student={student} />)}</div> : null}</section></DndContext> : null}
     {payload.version ? <div className="sticky-actions"><span>v{payload.version.version_no} · {payload.version.kind === "CONFIRMED" ? "확정본" : payload.version.kind === "AUTO_DRAFT" ? "자동 초안" : "수동 수정본"}</span><button className="button button-secondary" disabled={busy} onClick={saveDraft}>수동 수정본 저장</button>{payload.version.kind !== "CONFIRMED" ? <button className="button button-primary" disabled={busy} onClick={confirmVersion}>이 편성 확정</button> : null}</div> : null}
   </div>;
 }
 
-function GroupColumn({ group, students, staff, settings, onStaffChange }: { group: WorkingGroup; students: Student[]; staff: Staff[]; settings: Settings; onStaffChange: (ids: string[]) => void }) {
+function GroupColumn({ group, students, staff, settings, onStaffChange, onStatusChanged }: { group: WorkingGroup; students: Student[]; staff: Staff[]; settings: Settings; onStaffChange: (ids: string[]) => void; onStatusChanged: (studentId: string) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `group:${group.id}` });
   const members = group.studentIds.map((id) => students.find((student) => student.id === id)).filter((student): student is Student => Boolean(student));
   const count = (predicate: (student: Student) => boolean) => members.filter(predicate).length;
@@ -145,7 +159,7 @@ function GroupColumn({ group, students, staff, settings, onStaffChange }: { grou
       <select className="field staff-select" value="" aria-label={`${group.name} 담당 스탭 선택`} onChange={(event) => event.target.value && onStaffChange([...group.staffIds, event.target.value])}><option value="">스탭 추가하기</option>{staff.filter((item) => !group.staffIds.includes(item.id)).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select>
       {group.staffIds.length ? <div className="staff-chips">{group.staffIds.map((id) => { const name = staff.find((item) => item.id === id)?.name ?? "알 수 없음"; return <button className="staff-chip" type="button" aria-label={`${name} 배정 해제`} key={id} onClick={() => onStaffChange(group.staffIds.filter((staffId) => staffId !== id))}><span>{name}</span><b aria-hidden="true">×</b></button>; })}</div> : null}
     </div>
-    <div className="student-stack">{members.sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name, "ko")).map((student) => <StudentCard key={student.id} student={student} />)}</div>
+    <div className="student-stack">{members.sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name, "ko")).map((student) => <div key={student.id}><StudentCard student={student} /><StudentStatusButton id={student.id} active revision={student.updatedAt} onChanged={onStatusChanged} /></div>)}</div>
   </article>;
 }
 function StudentCard({ student }: { student: Student }) { const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `student:${student.id}` }); return <button ref={setNodeRef} {...listeners} {...attributes} className={`student-card ${isDragging ? "dragging" : ""}`} style={{ transform: transform ? `translate3d(${transform.x}px,${transform.y}px,0)` : undefined }}><strong>{student.name}</strong><span>{student.grade}학년 · {student.gender === "FEMALE" ? "여" : "남"} · {student.team === "SINGER" ? "싱어" : "세션"}</span></button>; }

@@ -2,14 +2,17 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { StudentStatusButton } from "@/components/student-status-button";
 import { fieldsFor, type ImportKind, type ImportMapping } from "@/domain/imports";
 
-type StudentItem = { id: string; name: string; internalCode: string | null; grade: number; gender: string; service: string; team: string; isLeader: boolean; active: boolean };
+type StudentItem = { updatedAt: string; id: string; name: string; internalCode: string | null; grade: number; gender: string; service: string; team: string; isLeader: boolean; active: boolean };
 type StaffItem = { id: string; name: string; email: string | null; gender: string; roleTitle: string | null; singerCapable: boolean; groupLeaderCapable: boolean; preferredService: string; defaultStageRole: string; excludeFromAutoSinger: boolean; isDefaultStageLeader: boolean; active: boolean };
 type Preview = { headers: string[]; sampleRows: Record<string, unknown>[]; mapping: ImportMapping; validRows: number; errors: Array<{ row: number; message: string }>; rowWarnings: Array<{ row: number; message: string }> };
 
 export function PeopleManager({ termId, students, staff }: { termId: string; students: StudentItem[]; staff: StaffItem[] }) {
   const router = useRouter();
+  const [statusFilter, setStatusFilter] = useState("active");
+  const visibleStudents = students.filter(student => statusFilter === "all" || student.active === (statusFilter === "active"));
   const [tab, setTab] = useState<ImportKind>("STUDENTS");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -42,7 +45,7 @@ export function PeopleManager({ termId, students, staff }: { termId: string; stu
 
   return <>
     <div className="tab-list" role="tablist">
-      <button className={tab === "STUDENTS" ? "active" : ""} onClick={() => setTab("STUDENTS")}>학생 {students.length}명</button>
+      <button className={tab === "STUDENTS" ? "active" : ""} onClick={() => setTab("STUDENTS")}>학생 {students.filter(student => student.active).length}명</button>
       <button className={tab === "STAFF" ? "active" : ""} onClick={() => setTab("STAFF")}>스탭 {staff.length}명</button>
     </div>
     {error ? <div className="error-banner">{error}</div> : null}
@@ -68,8 +71,9 @@ export function PeopleManager({ termId, students, staff }: { termId: string; stu
 
     <section className="panel table-panel">
       <h2>{tab === "STUDENTS" ? "이번 학기 학생" : "전체 스탭"}</h2>
+      {tab === "STUDENTS" ? <label>학생 상태 <select className="field" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="active">활성</option><option value="inactive">비활성</option><option value="all">전체</option></select></label> : null}
       <div className="data-table-wrap"><table className="data-table"><thead><tr>{tab === "STUDENTS" ? <><th>이름</th><th>학년</th><th>성별</th><th>예배</th><th>팀</th><th>인도자</th><th>상태</th></> : <><th>이름</th><th>성별</th><th>역할</th><th>싱어</th><th>주일 기본</th><th>자동 제외</th><th>기본 인도자</th><th>조 담당</th><th>선호 예배</th><th>상태</th></>}</tr></thead>
-        <tbody>{tab === "STUDENTS" ? students.map((person) => <tr key={person.id}><td><strong>{person.name}</strong>{person.internalCode ? <small>{person.internalCode}</small> : null}</td><td>{person.grade}학년</td><td>{genderLabel(person.gender)}</td><td>{serviceLabel(person.service)}</td><td>{teamLabel(person.team)}</td><td>{person.isLeader ? "학생 인도자" : "-"}</td><td>{person.active ? "재적" : "비활성"}</td></tr>) : staff.map((person) => <tr key={person.id}><td><strong>{person.name}</strong>{person.email ? <small>{person.email}</small> : null}</td><td>{genderLabel(person.gender)}</td><td>{person.roleTitle ?? "-"}</td><td>{person.singerCapable ? "가능" : "-"}</td><td>{teamLabel(person.defaultStageRole)}</td><td>{person.excludeFromAutoSinger ? "제외" : "-"}</td><td>{person.isDefaultStageLeader ? "기본" : "-"}</td><td>{person.groupLeaderCapable ? "가능" : "-"}</td><td>{serviceLabel(person.preferredService)}</td><td>{person.active ? "활성" : "비활성"}</td></tr>)}</tbody>
+        <tbody>{tab === "STUDENTS" ? visibleStudents.map((person) => <tr key={person.id}><td><strong>{person.name}</strong>{person.internalCode ? <small>{person.internalCode}</small> : null}</td><td>{person.grade}학년</td><td>{genderLabel(person.gender)}</td><td>{serviceLabel(person.service)}</td><td>{teamLabel(person.team)}</td><td>{person.isLeader ? "학생 인도자" : "-"}</td><td>{person.active ? "재적" : "비활성"} <StudentStatusButton id={person.id} active={person.active} revision={person.updatedAt} /></td></tr>) : staff.map((person) => <tr key={person.id}><td><strong>{person.name}</strong>{person.email ? <small>{person.email}</small> : null}</td><td>{genderLabel(person.gender)}</td><td>{person.roleTitle ?? "-"}</td><td>{person.singerCapable ? "가능" : "-"}</td><td>{teamLabel(person.defaultStageRole)}</td><td>{person.excludeFromAutoSinger ? "제외" : "-"}</td><td>{person.isDefaultStageLeader ? "기본" : "-"}</td><td>{person.groupLeaderCapable ? "가능" : "-"}</td><td>{serviceLabel(person.preferredService)}</td><td>{person.active ? "활성" : "비활성"}</td></tr>)}</tbody>
       </table>{(tab === "STUDENTS" ? students : staff).length === 0 ? <div className="empty-state"><strong>아직 등록된 인원이 없어요.</strong>직접 입력하거나 파일로 가져와주세요.</div> : null}</div>
     </section>
   </>;

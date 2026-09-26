@@ -4,6 +4,7 @@ import { attendanceGroupSelection } from "@/domain/attendance-groups";
 export async function GET(request: Request, { params }: { params: Promise<{ termId: string }> }) {
   const context = await getOperationalApiContext(); if (context.error) return context.error;
   const { termId } = await params;
+  const showInactive = context.profile.role === "ADMIN" && new URL(request.url).searchParams.get("inactive") === "true";
   const requestedGroupId = new URL(request.url).searchParams.get("groupId");
   const { data: version } = await context.supabase.from("grouping_versions").select("id,version_no").eq("term_id", termId).eq("kind", "CONFIRMED").order("version_no", { ascending: false }).limit(1).maybeSingle();
   if (!version) return dataResponse({ groups: [], meetings: [], students: [], attendance: [] }, { warnings: ["확정된 조 편성이 없습니다."] });
@@ -16,12 +17,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ term
   const groupId = selection.selectedGroupId;
   if (!groupId) return dataResponse({ groups, meetings: [], students: [], attendance: [] }, { warnings: ["확정된 조 편성에 표시할 조가 없습니다."] });
   const { data: memberRows } = await context.supabase.from("group_student_members").select("term_student_id").eq("version_id", version.id).eq("group_id", groupId);
-  const studentIds = (memberRows ?? []).map((item) => item.term_student_id);
+  const { data: inactiveRoster } = showInactive ? await context.supabase.from("term_students").select("id").eq("term_id", termId).eq("active", false) : { data: [] };
+  const studentIds = showInactive ? (inactiveRoster ?? []).map(item => item.id) : (memberRows ?? []).map((item) => item.term_student_id);
   const [{ data: meetings }, { data: roster }, { data: attendance }] = await Promise.all([
     context.supabase.from("meetings").select("id,sequence,meeting_date,title,is_cancelled").eq("term_id", termId).order("meeting_date"),
-    studentIds.length ? context.supabase.from("term_students").select("id,grade,students(name)").in("id", studentIds) : Promise.resolve({ data: [] }),
+    studentIds.length ? context.supabase.from("term_students").select("id,grade,active,students(name)").in("id", studentIds).eq("active", !showInactive) : Promise.resolve({ data: [] }),
     studentIds.length ? context.supabase.from("attendance").select("id,meeting_id,term_student_id,status,updated_at").in("term_student_id", studentIds) : Promise.resolve({ data: [] }),
   ]);
   const students = (roster ?? []).flatMap((item) => { const student = Array.isArray(item.students) ? item.students[0] : item.students; return student ? [{ id: item.id, name: student.name, grade: item.grade }] : []; }).sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name, "ko"));
-  return dataResponse({ groups, selectedGroupId: groupId, meetings: meetings ?? [], students, attendance: attendance ?? [] }, { revision: version.version_no });
+  return dataResponse({ canViewInactive: context.profile.role === "ADMIN", readOnly: showInactive, groups, selectedGroupId: groupId, meetings: meetings ?? [], students, attendance: attendance ?? [] }, { revision: version.version_no });
 }

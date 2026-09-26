@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ter
     const student = Array.isArray(item.students) ? item.students[0] : item.students;
     return student ? [{ id: item.id, name: student.name, grade: item.grade, gender: item.gender, serviceDepartment: item.service_department, team: item.team }] : [];
   });
-  const rules: GroupingRule[] = (ruleRows ?? []).map((rule) => ({ id: rule.id, type: rule.type, value: rule.value, minCount: rule.min_count, memberIds: (rule.grouping_rule_members ?? []).map((member) => member.term_student_id) }));
+  const rules: GroupingRule[] = (ruleRows ?? []).map((rule) => ({ id: rule.id, type: rule.type, value: rule.value, minCount: rule.min_count, memberIds: (rule.grouping_rule_members ?? []).map((member) => member.term_student_id).filter(id => students.some(student => student.id === id)) }));
   const result = generateGrouping(students, parsed.data.settings, rules, parsed.data.seed);
   if (result.error) return apiError(result.error, 409, "unsatisfied_constraints");
   const groups = Array.from({ length: parsed.data.settings.groupCount }, (_, sortOrder) => ({

@@ -19,7 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ter
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return apiError(parsed.error.issues[0]?.message ?? "조건을 확인해주세요.");
   if (parsed.data.memberIds.length) {
-    const { data: members } = await context.supabase.from("term_students").select("id").eq("term_id", termId).in("id", parsed.data.memberIds);
+    const { data: members } = await context.supabase.from("term_students").select("id").eq("term_id", termId).eq("active", true).in("id", parsed.data.memberIds);
     if ((members ?? []).length !== new Set(parsed.data.memberIds).size) return apiError("현재 학기에 속한 학생만 조건에 추가할 수 있습니다.", 409, "invalid_rule_member");
   }
   const { data: rule, error } = await context.supabase.from("grouping_rules").insert({

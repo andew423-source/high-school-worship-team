@@ -8,6 +8,7 @@ export default async function TermsPage() {
   const supabase = await createSupabaseServerClient();
   const { data: terms, error } = await supabase.from("terms")
     .select("id,name,start_date,end_date,status,late_counts_as_present,created_at,meetings(count),term_students(count)")
+    .eq("term_students.active", true)
     .order("start_date", { ascending: false });
 
   return <main className="page-shell">

@@ -1,3 +1,4 @@
+import { eligibleStageStudentIds } from "@/domain/stage-eligibility";
 import { z } from "zod";
 import { stageOverrideSchema } from "@/lib/stage-schema";
 import { generateStaffOnlyService, generateStageService, type StageHistory, type StageOverride, type StageStaff, type StageStudent } from "@/domain/stage";
@@ -5,7 +6,7 @@ import { apiError, dataResponse, getOperationalApiContext } from "@/lib/api";
 import { loadStageHistory } from "@/lib/stage-history";
 
 const serviceSchema = z.object({ department: z.enum(["FIRST", "SECOND"]), singerTarget: z.number().int().min(0).max(30), choirTarget: z.number().int().min(0).max(30) });
-const schema = z.object({ staffOnly: z.boolean().default(false), leaderType: z.enum(["STUDENT", "STAFF"]).nullable().default(null), leaderId: z.uuid().nullable().default(null), services: z.array(serviceSchema).length(2), overrides: z.array(stageOverrideSchema).default([]) });
+const schema = z.object({ staffOnly: z.boolean().default(false), includeStudentsWhenCancelled: z.boolean().default(false), leaderType: z.enum(["STUDENT", "STAFF"]).nullable().default(null), leaderId: z.uuid().nullable().default(null), services: z.array(serviceSchema).length(2), overrides: z.array(stageOverrideSchema).default([]) });
 
 export async function POST(request: Request, { params }: { params: Promise<{ meetingId: string }> }) {
   const context = await getOperationalApiContext(); if (context.error) return context.error;
@@ -26,7 +27,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ mee
   const students: StageStudent[] = (roster ?? []).flatMap((item) => { const student = Array.isArray(item.students) ? item.students[0] : item.students; return student ? [{ id: item.id, name: student.name, gender: item.gender, department: item.service_department, team: item.team, isStudentLeader: item.is_student_leader }] : []; });
   const staff: StageStaff[] = (staffRows ?? []).map((item) => ({ id: item.id, name: item.name, gender: item.gender, preferredService: item.preferred_service, singerCapable: item.singer_capable, excludeFromAutoSinger: item.exclude_from_auto_singer }));
   const attendanceRows = (attendance ?? []) as Array<{ term_student_id: string; status: "PRESENT" | "LATE" | "ABSENT" }>;
-  const eligibleStudentIds = new Set<string>(meeting.is_cancelled ? [] : attendanceRows.filter((item) => item.status === "PRESENT" || (term.late_counts_as_present && item.status === "LATE")).map((item) => item.term_student_id));
+  if (parsed.data.staffOnly && parsed.data.includeStudentsWhenCancelled) return apiError("학생 포함과 스탭 전용은 동시에 선택할 수 없습니다.");
+  const eligibleStudentIds = eligibleStageStudentIds({ students, attendance: attendanceRows, cancelled: meeting.is_cancelled, includeStudentsWhenCancelled: parsed.data.includeStudentsWhenCancelled, staffOnly: parsed.data.staffOnly, lateCountsAsPresent: term.late_counts_as_present });
   const presentSingerStaffIds = new Set((availability ?? []).filter((item) => item.present && item.stage_role === "SINGER").map((item) => item.staff_id));
   let leaderType = parsed.data.leaderType; let leaderId = parsed.data.leaderId;
   if (!leaderId) { const defaultLeader = (staffRows ?? []).find((item) => item.is_default_stage_leader); if (defaultLeader) { leaderType = "STAFF"; leaderId = defaultLeader.id; } }
@@ -48,7 +50,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ mee
   const assignments = generated.flatMap(({ service, result }) => result.assignments.map((assignment) => ({ serviceId: service.id, personType: assignment.personType, personId: assignment.personId, role: assignment.role, side: assignment.side, positionOrder: assignment.positionOrder, reason: assignment.reason, isManual: false })));
   const { data: version, error } = await context.supabase.rpc("save_stage_snapshot", {
     p_plan_id: plan.id, p_kind: "AUTO_DRAFT", p_leader_type: leaderType, p_leader_id: leaderId,
-    p_config: { studentRatio: .75, minimumFemaleSingers: 3, staffOnly: parsed.data.staffOnly }, p_services: serviceRows,
+    p_config: { studentRatio: .75, minimumFemaleSingers: 3, staffOnly: parsed.data.staffOnly, includeStudentsWhenCancelled: parsed.data.includeStudentsWhenCancelled }, p_services: serviceRows,
     p_candidates: candidates, p_overrides: parsed.data.overrides, p_assignments: assignments,
     p_warnings: warnings, p_source_version_id: null, p_expected_revision: null,
   });

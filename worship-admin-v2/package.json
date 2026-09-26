@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test --experimental-strip-types tests/**/*.test.ts",
-    "db:generate": "supabase gen types typescript --project-id \"$SUPABASE_PROJECT_ID\" --schema public > src/types/database.ts",
+    "db:generate": "node scripts/generate-db-types.mjs",
     "check": "pnpm lint && pnpm test && pnpm build"
   },
   "dependencies": {

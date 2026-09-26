@@ -10,14 +10,14 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const supabase = await createSupabaseServerClient();
   const [{ data: term }, { data: roster }, { data: staff }] = await Promise.all([
     supabase.from("terms").select("id,name").eq("id", termId).maybeSingle(),
-    supabase.from("term_students").select("id,grade,gender,service_department,team,is_student_leader,active,students(id,name,internal_code)").eq("term_id", termId).order("grade"),
+    supabase.from("term_students").select("id,grade,gender,service_department,team,is_student_leader,active,updated_at,students(id,name,internal_code)").eq("term_id", termId).order("grade"),
     supabase.from("staff").select("id,name,email,gender,role_title,singer_capable,group_leader_capable,preferred_service,default_stage_role,exclude_from_auto_singer,is_default_stage_leader,active").order("name"),
   ]);
   if (!term) redirect("/admin/terms");
   const students = (roster ?? []).flatMap((item) => {
     const student = Array.isArray(item.students) ? item.students[0] : item.students;
     return student ? [{
-    id: item.id, name: student.name, internalCode: student.internal_code, grade: item.grade,
+    id: item.id, updatedAt: item.updated_at, name: student.name, internalCode: student.internal_code, grade: item.grade,
     gender: item.gender, service: item.service_department, team: item.team, isLeader: item.is_student_leader, active: item.active,
   }] : [];
   });

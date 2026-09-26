@@ -10,7 +10,7 @@ export default async function TermDetailPage({ params }: { params: Promise<{ ter
   const [{ data: term }, { data: meetings }, { count: studentCount }, { count: staffCount }] = await Promise.all([
     supabase.from("terms").select("*").eq("id", termId).maybeSingle(),
     supabase.from("meetings").select("id,sequence,meeting_date,title,kind,is_cancelled").eq("term_id", termId).order("meeting_date"),
-    supabase.from("term_students").select("id", { count: "exact", head: true }).eq("term_id", termId),
+    supabase.from("term_students").select("id", { count: "exact", head: true }).eq("term_id", termId).eq("active", true),
     supabase.from("staff").select("id", { count: "exact", head: true }).eq("active", true),
   ]);
   if (!term) notFound();

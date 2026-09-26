@@ -20,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ter
     context.supabase.from("staff").select("id,name,active").eq("active", true),
   ]);
   const students: GroupingStudent[] = (roster ?? []).flatMap((item) => { const student = Array.isArray(item.students) ? item.students[0] : item.students; return student ? [{ id: item.id, name: student.name, grade: item.grade, gender: item.gender, serviceDepartment: item.service_department, team: item.team }] : []; });
-  const rules: GroupingRule[] = (ruleRows ?? []).map((rule) => ({ id: rule.id, type: rule.type, value: rule.value, minCount: rule.min_count, memberIds: (rule.grouping_rule_members ?? []).map((member) => member.term_student_id) }));
+  const rules: GroupingRule[] = (ruleRows ?? []).map((rule) => ({ id: rule.id, type: rule.type, value: rule.value, minCount: rule.min_count, memberIds: (rule.grouping_rule_members ?? []).map((member) => member.term_student_id).filter(id => students.some(student => student.id === id)) }));
   if (parsed.data.groups.length !== parsed.data.settings.groupCount) return apiError("설정한 조 수와 실제 조 수가 다릅니다. 자동 편성을 다시 실행해주세요.", 409, "group_count_mismatch");
   if (new Set(parsed.data.groups.map((group) => group.sortOrder)).size !== parsed.data.groups.length) return apiError("조 순서가 중복되어 있습니다.", 409, "duplicate_group_order");
   const activeStudentIds = new Set(students.map((student) => student.id));
