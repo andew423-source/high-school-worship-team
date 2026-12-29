@@ -17,7 +17,9 @@ export async function POST(request: Request) {
     const mapping = typeof mappingInput === "string" && mappingInput
       ? JSON.parse(mappingInput) as ImportMapping
       : guessMapping(sheet.headers, kindResult.data);
-    const validation = validateMappedRows(kindResult.data, sheet.rows, mapping);
+    const additions = z.array(z.object({ gender: z.string().optional(), team: z.string().optional(), skip: z.literal("yes").optional() }))
+      .parse(JSON.parse(String(form?.get("additions") || "[]")));
+    const validation = validateMappedRows(kindResult.data, sheet.rows, mapping, additions);
     return dataResponse({
       fileName: file.name,
       headers: sheet.headers,

@@ -20,7 +20,9 @@ export async function POST(request: Request) {
 
   try {
     const sheet = await readSpreadsheet(file);
-    const validation = validateMappedRows(kindResult.data, sheet.rows, mapping);
+    const additions = z.array(z.object({ gender: z.string().optional(), team: z.string().optional(), skip: z.literal("yes").optional() }))
+      .parse(JSON.parse(String(form?.get("additions") || "[]")));
+    const validation = validateMappedRows(kindResult.data, sheet.rows, mapping, additions);
     if (validation.errors.length) return apiError(`오류 ${validation.errors.length}개를 먼저 수정해주세요.`);
 
     const duplicateIssues = await findExistingDuplicates(context.supabase, kindResult.data, termId as string | null, validation.rows);

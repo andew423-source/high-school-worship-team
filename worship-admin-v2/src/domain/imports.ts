@@ -84,18 +84,26 @@ export function guessMapping(headers: string[], kind: ImportKind): ImportMapping
   const fields = fieldsFor(kind);
   return Object.fromEntries(headers.map((header) => {
     const normalized = normalizeHeader(header);
+    if (kind === "STUDENTS") {
+      if (/^이름이(무엇|뭔)/.test(normalized)) return [header, "name"];
+      if (/^몇학년인가요/.test(normalized)) return [header, "grade"];
+      if (/^부서가어디/.test(normalized)) return [header, "serviceDepartment"];
+    }
     const field = fields.find((candidate) => candidate.aliases.some((alias) => normalizeHeader(alias) === normalized));
     return [header, field?.key ?? ""];
   }));
 }
 
-export function validateMappedRows(kind: ImportKind, rawRows: RawRow[], mapping: ImportMapping) {
+export function validateMappedRows(kind: ImportKind, rawRows: RawRow[], mapping: ImportMapping, additions: RawRow[] = []) {
   const rows: Array<StudentImportRow | StaffImportRow> = [];
   const errors: RowIssue[] = [];
   const warnings: RowIssue[] = [];
   const names = new Map<string, number>();
   const internalCodes = new Map<string, number>();
   const mappedTargets = new Set(Object.values(mapping).filter(Boolean));
+  const manual = kind === "STUDENTS" && additions.length === rawRows.length
+    ? ["gender", "team"].filter(key => !mappedTargets.has(key)) : [];
+  manual.forEach(key => mappedTargets.add(key));
   const missingFields = fieldsFor(kind).filter((field) => field.required && !mappedTargets.has(field.key));
 
   if (missingFields.length) {
@@ -107,9 +115,11 @@ export function validateMappedRows(kind: ImportKind, rawRows: RawRow[], mapping:
   }
 
   rawRows.forEach((raw, index) => {
+    if (kind === "STUDENTS" && additions[index]?.skip === "yes") return;
     const mapped = Object.fromEntries(Object.entries(mapping)
       .filter(([, target]) => target)
       .map(([source, target]) => [target, raw[source]]));
+    for (const key of manual) mapped[key] = additions[index]?.[key];
     const rowNumber = index + 2;
     const normalized = kind === "STUDENTS" ? normalizeStudent(mapped) : normalizeStaff(mapped);
     const result = kind === "STUDENTS" ? studentImportSchema.safeParse(normalized) : staffImportSchema.safeParse(normalized);

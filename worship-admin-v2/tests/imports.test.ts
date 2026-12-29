@@ -79,3 +79,14 @@ test("동명이인은 경고하고 내부 ID 중복은 오류로 표시한다", 
   assert.equal(result.warnings.length, 1);
   assert.equal(result.errors.length, 1);
 });
+
+test("설문 제목을 연결하고 누락된 성별과 팀을 보충한 행만 등록한다", () => {
+  const row = { "이름이 무엇인가요?": "테스트", "몇 학년인가요? (2026년 기준)": "고등학교 2학년", "부서가 어디인가요?": "2부" };
+  const mapping = guessMapping(Object.keys(row), "STUDENTS");
+  assert.equal(validateMappedRows("STUDENTS", [row], mapping).errors.length, 2);
+  const result = validateMappedRows("STUDENTS", [row, row], mapping, [{ gender: "여", team: "세션" }, { skip: "yes" }]);
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].gender, "FEMALE");
+  assert.ok("grade" in result.rows[0] && result.rows[0].grade === 2);
+});
