@@ -90,3 +90,11 @@ test("설문 제목을 연결하고 누락된 성별과 팀을 보충한 행만 
   assert.equal(result.rows[0].gender, "FEMALE");
   assert.ok("grade" in result.rows[0] && result.rows[0].grade === 2);
 });
+
+test("중3과 고3을 구별하고 학기 비고를 보존한다", () => {
+  const row = { 이름: "테스트", 성별: "여", 팀: "싱어", 부서: "1부", 학년: "중학교 3학년", "학기 비고": "기존" };
+  const mapping = guessMapping(Object.keys(row), "STUDENTS");
+  const result = validateMappedRows("STUDENTS", [row, { ...row, 학년: "중3" }, { ...row, 학년: "고등학교 3학년" }], mapping);
+  assert.equal(result.errors.length, 0);
+  assert.deepEqual(result.rows.map(item => "termNote" in item && item.termNote), ["[중3] 기존", "[중3] 기존", "기존"]);
+});

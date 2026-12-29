@@ -46,7 +46,7 @@ export const staffFields = [
 export const studentImportSchema = z.object({
   internalCode: z.string().trim().max(100).nullable().default(null),
   name: z.string().trim().min(1, "이름이 없습니다.").max(100),
-  grade: z.number().int().min(1).max(3),
+  grade: z.number().int().min(0).max(3),
   gender: z.enum(["FEMALE", "MALE"]),
   serviceDepartment: z.enum(["FIRST", "SECOND"]),
   team: z.enum(["SINGER", "SESSION"]),
@@ -54,7 +54,11 @@ export const studentImportSchema = z.object({
   note: z.string().trim().max(1000).nullable().default(null),
   termNote: z.string().trim().max(1000).nullable().default(null),
   active: z.boolean().default(true),
-});
+}).transform(student => {
+  if (student.grade !== 0) return student;
+  const termNote = ["[중3]", student.termNote].filter(Boolean).join(" ");
+  return { ...student, grade: 3, termNote };
+}).refine(student => (student.termNote?.length ?? 0) <= 1000, { path: ["termNote"], message: "학기 비고가 너무 깁니다." });
 
 export const staffImportSchema = z.object({
   name: z.string().trim().min(1, "이름이 없습니다.").max(100),
@@ -186,7 +190,13 @@ function normalizeStaff(row: RawRow) {
 function normalizeHeader(value: string) { return value.trim().replaceAll(/[_\-\s]/g, "").toLowerCase(); }
 function text(value: unknown) { return value == null ? "" : String(value).trim(); }
 function nullableText(value: unknown) { const valueText = text(value); return valueText || null; }
-function parseGrade(value: unknown) { const match = text(value).match(/[1-3]/); return match ? Number(match[0]) : Number.NaN; }
+function parseGrade(value: unknown) {
+  const grade = text(value).replaceAll(/\s/g, "");
+  if (/^중(?:학교|등부)?3(?:학년)?$/.test(grade)) return 0;
+  if (/^중/.test(grade)) return Number.NaN;
+  const match = grade.match(/[1-3]/);
+  return match ? Number(match[0]) : Number.NaN;
+}
 function parseGender(value: unknown) {
   const valueText = text(value).toLowerCase();
   if (["여", "여자", "여성", "f", "female"].includes(valueText)) return "FEMALE";
@@ -235,7 +245,7 @@ function formatValidationIssue(kind: ImportKind, path: PropertyKey | undefined, 
   const shownValue = rawValue ? `'${rawValue}'` : "빈칸";
 
   if (key === "name") return `${label}: 이름을 입력해주세요.`;
-  if (key === "grade") return `${label}: ${shownValue}은(는) 인식할 수 없습니다. 1~3학년으로 입력해주세요.`;
+  if (key === "grade") return `${label}: ${shownValue}은(는) 인식할 수 없습니다. 중3 또는 고등학교 1~3학년으로 입력해주세요.`;
   if (key === "gender") return `${label}: ${shownValue}은(는) 인식할 수 없습니다. 남 또는 여로 입력해주세요.`;
   if (key === "serviceDepartment") return `${label}: ${shownValue}은(는) 인식할 수 없습니다. 1부 또는 2부로 입력해주세요.`;
   if (key === "team") return `${label}: ${shownValue}은(는) 인식할 수 없습니다. 싱어 또는 세션으로 입력해주세요.`;

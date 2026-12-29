@@ -1,3 +1,4 @@
+import { gradeLabel, rosterGrade } from "@/domain/grade";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
@@ -23,7 +24,7 @@ export default async function StageHistoryPage({ params }: { params: Promise<{ t
   if (error) throw new Error("학기를 불러오지 못했습니다.");
   if (!term) notFound();
   const [students, meetings, plans] = await Promise.all([
-    allRows((a,b) => db.from("term_students").select("id,grade,students(name)").eq("term_id", termId).order("id").range(a,b)),
+    allRows((a,b) => db.from("term_students").select("id,grade,note,students(name)").eq("term_id", termId).order("id").range(a,b)),
     allRows((a,b) => db.from("meetings").select("id,meeting_date,sequence").eq("term_id", termId).order("meeting_date").order("id").range(a,b)),
     allRows((a,b) => db.from("stage_plans").select("id,meeting_id,sunday_date").eq("term_id", termId).order("id").range(a,b)),
   ]);
@@ -47,12 +48,12 @@ export default async function StageHistoryPage({ params }: { params: Promise<{ t
   const eligible = new Set(candidates.filter(c=>c.eligible).map(c=>`${c.version_id}:${c.term_student_id}`));
   const excluded = new Set(overrides.map(c=>`${c.version_id}:${c.term_student_id}`));
   const planByMeeting = new Map(plans.map(p=>[p.meeting_id,p]));
-  const roster = students.map(student => ({ ...student, name: (Array.isArray(student.students) ? student.students[0] : student.students)?.name ?? "이름 없음" })).sort((a,b)=>a.name.localeCompare(b.name,"ko"));
+  const roster = students.map(student => ({ ...student, grade: rosterGrade(student), name: (Array.isArray(student.students) ? student.students[0] : student.students)?.name ?? "이름 없음" })).sort((a,b)=>a.name.localeCompare(b.name,"ko"));
   return <main className="page-shell stage-wide">
     <Link href={`/admin/terms/${termId}`}>← 학기 개요</Link>
     <div className="page-heading"><div><div className="eyebrow">STAGE HISTORY</div><h1>학생별 등단 내역</h1><p>{term.name} · 날짜별 최신 확정본 기준입니다. 재확정하면 이 표도 갱신되며 이전 DB 이력은 보존됩니다.</p></div></div>
     <p>‘반에서 예배하기’는 확정 당시 후보 중 미배정 또는 등단 안함 지정 기록입니다. 실제 예배 출석을 별도로 확인한 기록은 아닙니다. 미확정·기록 없음은 반 예배로 계산하지 않습니다.</p>
-    <div className="attendance-table-wrap"><table className="attendance-table"><thead><tr><th className="student-sticky">학생</th>{meetings.map(m=><th key={m.id}>{m.sequence}주<small>{planByMeeting.get(m.id)?.sunday_date ?? `${m.meeting_date} 모임`}</small></th>)}</tr></thead><tbody>{roster.map(student=><tr key={student.id}><th className="student-sticky"><strong>{student.name}</strong><small>{student.grade}학년</small></th>{meetings.map(meeting=>{
+    <div className="attendance-table-wrap"><table className="attendance-table"><thead><tr><th className="student-sticky">학생</th>{meetings.map(m=><th key={m.id}>{m.sequence}주<small>{planByMeeting.get(m.id)?.sunday_date ?? `${m.meeting_date} 모임`}</small></th>)}</tr></thead><tbody>{roster.map(student=><tr key={student.id}><th className="student-sticky"><strong>{student.name}</strong><small>{gradeLabel(student.grade)}</small></th>{meetings.map(meeting=>{
       const plan = planByMeeting.get(meeting.id);
       const version = plan ? latest.get(plan.id) : undefined;
       const key = `${version?.id}:${student.id}`;

@@ -1,3 +1,4 @@
+import { rosterGrade } from "@/domain/grade";
 import { z } from "zod";
 import { generateGrouping, type GroupingRule, type GroupingStudent } from "@/domain/grouping";
 import { apiError, dataResponse, getAdminApiContext } from "@/lib/api";
@@ -15,12 +16,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ ter
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return apiError(parsed.error.issues[0]?.message ?? "조 설정을 확인해주세요.");
   const [{ data: roster }, { data: ruleRows }] = await Promise.all([
-    context.supabase.from("term_students").select("id,grade,gender,service_department,team,students(name)").eq("term_id", termId).eq("active", true),
+    context.supabase.from("term_students").select("id,grade,note,gender,service_department,team,students(name)").eq("term_id", termId).eq("active", true),
     context.supabase.from("grouping_rules").select("id,type,value,min_count,grouping_rule_members(term_student_id)").eq("term_id", termId),
   ]);
   const students: GroupingStudent[] = (roster ?? []).flatMap((item) => {
     const student = Array.isArray(item.students) ? item.students[0] : item.students;
-    return student ? [{ id: item.id, name: student.name, grade: item.grade, gender: item.gender, serviceDepartment: item.service_department, team: item.team }] : [];
+    return student ? [{ id: item.id, name: student.name, grade: rosterGrade(item), gender: item.gender, serviceDepartment: item.service_department, team: item.team }] : [];
   });
   const rules: GroupingRule[] = (ruleRows ?? []).map((rule) => ({ id: rule.id, type: rule.type, value: rule.value, minCount: rule.min_count, memberIds: (rule.grouping_rule_members ?? []).map((member) => member.term_student_id).filter(id => students.some(student => student.id === id)) }));
   const result = generateGrouping(students, parsed.data.settings, rules, parsed.data.seed);

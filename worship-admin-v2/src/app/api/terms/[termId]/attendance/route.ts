@@ -1,3 +1,4 @@
+import { rosterGrade } from "@/domain/grade";
 import { dataResponse, getOperationalApiContext } from "@/lib/api";
 import { attendanceGroupSelection } from "@/domain/attendance-groups";
 
@@ -21,9 +22,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ term
   const studentIds = showInactive ? (inactiveRoster ?? []).map(item => item.id) : (memberRows ?? []).map((item) => item.term_student_id);
   const [{ data: meetings }, { data: roster }, { data: attendance }] = await Promise.all([
     context.supabase.from("meetings").select("id,sequence,meeting_date,title,is_cancelled").eq("term_id", termId).order("meeting_date"),
-    studentIds.length ? context.supabase.from("term_students").select("id,grade,active,students(name)").in("id", studentIds).eq("active", !showInactive) : Promise.resolve({ data: [] }),
+    studentIds.length ? context.supabase.from("term_students").select("id,grade,note,active,students(name)").in("id", studentIds).eq("active", !showInactive) : Promise.resolve({ data: [] }),
     studentIds.length ? context.supabase.from("attendance").select("id,meeting_id,term_student_id,status,updated_at").in("term_student_id", studentIds) : Promise.resolve({ data: [] }),
   ]);
-  const students = (roster ?? []).flatMap((item) => { const student = Array.isArray(item.students) ? item.students[0] : item.students; return student ? [{ id: item.id, name: student.name, grade: item.grade }] : []; }).sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name, "ko"));
+  const students = (roster ?? []).flatMap((item) => { const student = Array.isArray(item.students) ? item.students[0] : item.students; return student ? [{ id: item.id, name: student.name, grade: rosterGrade(item) }] : []; }).sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name, "ko"));
   return dataResponse({ canViewInactive: context.profile.role === "ADMIN", readOnly: showInactive, groups, selectedGroupId: groupId, meetings: meetings ?? [], students, attendance: attendance ?? [] }, { revision: version.version_no });
 }
