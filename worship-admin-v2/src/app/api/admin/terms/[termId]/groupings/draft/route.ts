@@ -7,7 +7,7 @@ const settingsSchema = z.object({ groupCount: z.number().int().min(1), studentMi
   .refine((value) => value.studentMin <= value.studentMax && value.staffMin <= value.staffMax, "최소·최대 인원을 확인해주세요.");
 const schema = z.object({
   sourceVersionId: z.uuid(), expectedRevision: z.number().int().positive(), settings: settingsSchema, seed: z.number().int().nullable().optional(), force: z.boolean().default(false),
-  groups: z.array(z.object({ name: z.string().trim().min(1), sortOrder: z.number().int().min(0), studentIds: z.array(z.uuid()), staffIds: z.array(z.uuid()) })),
+  groups: z.array(z.object({ name: z.string().trim().min(1), sortOrder: z.number().int().min(0), studentIds: z.array(z.uuid()), servantId: z.uuid().optional(), staffIds: z.array(z.uuid()) })),
 });
 
 export async function POST(request: Request, { params }: { params: Promise<{ termId: string }> }) {
@@ -29,6 +29,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ ter
   if (submittedStudentIds.some((id) => !activeStudentIds.has(id))) return apiError("현재 학기에 속하지 않은 학생이 포함되어 있습니다.", 409, "unknown_student");
   if (new Set(submittedStudentIds).size !== submittedStudentIds.length) return apiError("한 학생이 두 조에 중복 배정되어 있습니다.", 409, "duplicate_student");
   if (submittedStudentIds.length !== activeStudentIds.size) return apiError("모든 재적 학생을 정확히 한 조에 배정해주세요.", 409, "unassigned_student");
+  const servantIds: string[] = [];
+  for (const group of parsed.data.groups) {
+    if (!group.servantId) continue;
+    if (!group.studentIds.includes(group.servantId)) {
+      return apiError("섬김은 해당 조의 학생 중에서 선택해주세요.", 400, "invalid_servant");
+    }
+    servantIds.push(group.servantId);
+  }
   const assignableStaffIds = new Set((staffRows ?? []).map((staff) => staff.id));
   const submittedStaffIds = parsed.data.groups.flatMap((group) => group.staffIds);
   if (submittedStaffIds.some((id) => !assignableStaffIds.has(id))) return apiError("활성 상태인 스탭만 배정할 수 있습니다.", 409, "unknown_staff");
@@ -43,7 +51,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ter
   const staffAssignments = parsed.data.groups.flatMap((group, index) => group.staffIds.map((staffId) => ({ staffId, groupId: groupRows[index].id })));
   const { data: version, error } = await context.supabase.rpc("save_grouping_snapshot", {
     p_term_id: termId, p_kind: "MANUAL_DRAFT", p_seed: parsed.data.seed ?? null,
-    p_settings: parsed.data.settings, p_rules: rules, p_groups: groupRows,
+    p_settings: { ...parsed.data.settings, servantIds }, p_rules: rules, p_groups: groupRows,
     p_student_assignments: studentAssignments, p_staff_assignments: staffAssignments,
     p_warnings: allWarnings, p_source_version_id: parsed.data.sourceVersionId,
     p_expected_revision: parsed.data.expectedRevision,

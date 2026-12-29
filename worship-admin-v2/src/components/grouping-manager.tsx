@@ -11,8 +11,8 @@ type Student = GroupingStudent & { updatedAt: string };
 type Staff = { id: string; name: string; group_leader_capable: boolean };
 type Rule = GroupingRule;
 type Version = { id: string; version_no: number; kind: "AUTO_DRAFT" | "MANUAL_DRAFT" | "CONFIRMED"; revision: number; settings_snapshot: Settings; warnings: string[]; seed: number | null };
-type Settings = { groupCount: number; studentMin: number; studentMax: number; staffMin: number; staffMax: number; clusterGender: boolean; clusterGrade: boolean; splitTeam: boolean };
-type WorkingGroup = { id: string; name: string; sortOrder: number; studentIds: string[]; staffIds: string[] };
+type Settings = { servantIds?: string[]; groupCount: number; studentMin: number; studentMax: number; staffMin: number; staffMax: number; clusterGender: boolean; clusterGrade: boolean; splitTeam: boolean };
+type WorkingGroup = { servantId?: string; id: string; name: string; sortOrder: number; studentIds: string[]; staffIds: string[] };
 type Payload = { students: Student[]; staff: Staff[]; rules: Rule[]; version: Version | null; groups: Array<{ id: string; name: string; sort_order: number }>; studentAssignments: Array<{ group_id: string; term_student_id: string }>; staffAssignments: Array<{ group_id: string; staff_id: string }> };
 
 const defaults: Settings = { groupCount: 6, studentMin: 1, studentMax: 8, staffMin: 1, staffMax: 2, clusterGender: false, clusterGrade: false, splitTeam: false };
@@ -38,14 +38,17 @@ export function GroupingManager({ termId }: { termId: string }) {
     const data = result.data as Payload;
     setPayload(data);
     const nextSettings = data.version?.settings_snapshot ?? { ...defaults, groupCount: Math.max(1, data.groups.length || defaults.groupCount) };
-    setSettings(nextSettings);
-    setGroups(data.groups.map((group) => ({ id: group.id, name: group.name, sortOrder: group.sort_order, studentIds: data.studentAssignments.filter((item) => item.group_id === group.id).map((item) => item.term_student_id), staffIds: data.staffAssignments.filter((item) => item.group_id === group.id).map((item) => item.staff_id) })));
+    const { servantIds = [], ...options } = nextSettings;
+    setSettings(options);
+    setGroups(data.groups.map((group) => ({ id: group.id, name: group.name, sortOrder: group.sort_order,
+      servantId: data.studentAssignments.find(item => item.group_id === group.id && servantIds.includes(item.term_student_id) && data.students.some(student => student.id === item.term_student_id))?.term_student_id,
+      studentIds: data.studentAssignments.filter((item) => item.group_id === group.id).map((item) => item.term_student_id), staffIds: data.staffAssignments.filter((item) => item.group_id === group.id).map((item) => item.staff_id) })));
     setWarnings(data.version?.warnings ?? []);
   }, [termId]);
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
 
   function onStudentDeactivated(studentId: string) {
-    setGroups(current => removeInactiveStudentFromDraft(current, studentId));
+    setGroups(current => removeInactiveStudentFromDraft(current, studentId).map(group => group.servantId === studentId ? { ...group, servantId: undefined } : group));
     setPayload(current => current ? {
       ...current,
       students: current.students.filter(student => student.id !== studentId),
@@ -83,7 +86,7 @@ export function GroupingManager({ termId }: { termId: string }) {
   }
   async function saveDraft() {
     if (!payload?.version) return setMessage("먼저 자동 편성을 실행해주세요.");
-    const ok = await request(`/api/admin/terms/${termId}/groupings/draft`, { sourceVersionId: payload.version.id, expectedRevision: payload.version.revision, settings, seed: payload.version.seed, groups: groups.map(({ name, sortOrder, studentIds, staffIds }) => ({ name, sortOrder, studentIds, staffIds })) }, "조건 경고가 있습니다. 그래도 수동 수정본을 저장할까요?");
+    const ok = await request(`/api/admin/terms/${termId}/groupings/draft`, { sourceVersionId: payload.version.id, expectedRevision: payload.version.revision, settings, seed: payload.version.seed, groups: groups.map(({ name, sortOrder, studentIds, staffIds, servantId }) => ({ name, sortOrder, studentIds, staffIds, servantId })) }, "조건 경고가 있습니다. 그래도 수동 수정본을 저장할까요?");
     if (ok) setMessage("수동 수정본을 새 버전으로 저장했습니다.");
   }
   async function confirmVersion() {
@@ -113,7 +116,7 @@ export function GroupingManager({ termId }: { termId: string }) {
     const target = event.over ? String(event.over.id) : "";
     if (!target.startsWith("group:")) return;
     const groupId = target.replace("group:", "");
-    const nextGroups = groups.map((group) => ({ ...group, studentIds: group.id === groupId ? [...group.studentIds.filter((id) => id !== studentId), studentId] : group.studentIds.filter((id) => id !== studentId) }));
+    const nextGroups = groups.map((group) => ({ ...group, servantId: group.id !== groupId && group.servantId === studentId ? undefined : group.servantId, studentIds: group.id === groupId ? [...group.studentIds.filter((id) => id !== studentId), studentId] : group.studentIds.filter((id) => id !== studentId) }));
     const assignments = (items: WorkingGroup[]) => items.flatMap((group, groupIndex) => group.studentIds.map((termStudentId) => ({ termStudentId, groupIndex })));
     const nextWarnings = evaluateGrouping({ students: payload.students, settings, rules: payload.rules, assignments: assignments(nextGroups) });
     const introducedWarnings = introducedGroupingWarnings({ students: payload.students, settings, rules: payload.rules, currentAssignments: assignments(groups), nextAssignments: assignments(nextGroups) });
@@ -122,6 +125,11 @@ export function GroupingManager({ termId }: { termId: string }) {
     setWarnings(nextWarnings);
     if (introducedWarnings.length) setMessage("조건 위반을 확인하고 학생을 이동했습니다.");
   }
+
+  const savedServants = payload?.version?.settings_snapshot.servantIds ?? [];
+  const selectedServants = groups.flatMap(group => group.servantId ? [group.servantId] : []);
+  const servantsChanged = savedServants.length !== selectedServants.length ||
+    selectedServants.some(id => !savedServants.includes(id));
 
   if (!payload) return <section className="panel"><p>조 편성 데이터를 불러오는 중입니다.</p></section>;
   return <div className="grouping-layout">
@@ -138,12 +146,15 @@ export function GroupingManager({ termId }: { termId: string }) {
         <button className="button button-secondary" disabled={busy} onClick={addRule}>{busy ? "추가 중" : "조건 추가"}</button></div>
       <div className="rule-list">{payload.rules.map((rule) => <div key={rule.id}><span>{ruleLabel(rule, payload.students)}</span><button className="plain-button" onClick={() => removeRule(rule.id)}>삭제</button></div>)}{!payload.rules.length ? <p className="section-description">추가된 특별 조건이 없습니다.</p> : null}</div>
     </section>
-    {groups.length ? <DndContext sensors={sensors} onDragEnd={onDragEnd}><section className="group-board section-space">{groups.map((group) => <GroupColumn key={group.id} group={group} students={payload.students} staff={payload.staff} onStatusChanged={onStudentDeactivated} settings={settings} onStaffChange={(staffIds) => setGroups((current) => current.map((item) => item.id === group.id ? { ...item, staffIds } : { ...item, staffIds: item.staffIds.filter((id) => !staffIds.includes(id)) }))} />)}{unassigned.length ? <div className="group-column unassigned"><h3>미배정</h3>{unassigned.map((student) => <StudentCard key={student.id} student={student} />)}</div> : null}</section></DndContext> : null}
-    {payload.version ? <div className="sticky-actions"><span>v{payload.version.version_no} · {payload.version.kind === "CONFIRMED" ? "확정본" : payload.version.kind === "AUTO_DRAFT" ? "자동 초안" : "수동 수정본"}</span><button className="button button-secondary" disabled={busy} onClick={saveDraft}>수동 수정본 저장</button>{payload.version.kind !== "CONFIRMED" ? <button className="button button-primary" disabled={busy} onClick={confirmVersion}>이 편성 확정</button> : null}</div> : null}
+    {groups.length ? <DndContext sensors={sensors} onDragEnd={onDragEnd}><section className="group-board section-space">{groups.map((group) => <GroupColumn key={group.id} group={group} students={payload.students} staff={payload.staff} onStatusChanged={onStudentDeactivated} settings={settings}
+        onServantChange={servantId => setGroups(current => current.map(item =>
+          item.id === group.id ? { ...item, servantId } : item))}
+        disabled={busy} onStaffChange={(staffIds) => setGroups((current) => current.map((item) => item.id === group.id ? { ...item, staffIds } : { ...item, staffIds: item.staffIds.filter((id) => !staffIds.includes(id)) }))} />)}{unassigned.length ? <div className="group-column unassigned"><h3>미배정</h3>{unassigned.map((student) => <StudentCard key={student.id} student={student} />)}</div> : null}</section></DndContext> : null}
+    {payload.version ? <div className="sticky-actions">{servantsChanged && <strong>섬김 변경 · 수동 수정본을 저장해주세요</strong>}<span>v{payload.version.version_no} · {payload.version.kind === "CONFIRMED" ? "확정본" : payload.version.kind === "AUTO_DRAFT" ? "자동 초안" : "수동 수정본"}</span><button className="button button-secondary" disabled={busy} onClick={saveDraft}>수동 수정본 저장</button>{payload.version.kind !== "CONFIRMED" ? <button className="button button-primary" disabled={busy || servantsChanged} onClick={confirmVersion}>이 편성 확정</button> : null}</div> : null}
   </div>;
 }
 
-function GroupColumn({ group, students, staff, settings, onStaffChange, onStatusChanged }: { group: WorkingGroup; students: Student[]; staff: Staff[]; settings: Settings; onStaffChange: (ids: string[]) => void; onStatusChanged: (studentId: string) => void }) {
+function GroupColumn({ group, students, staff, settings, onStaffChange, onStatusChanged, onServantChange, disabled }: { disabled: boolean; onServantChange: (id?: string) => void; group: WorkingGroup; students: Student[]; staff: Staff[]; settings: Settings; onStaffChange: (ids: string[]) => void; onStatusChanged: (studentId: string) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `group:${group.id}` });
   const members = group.studentIds.map((id) => students.find((student) => student.id === id)).filter((student): student is Student => Boolean(student));
   const count = (predicate: (student: Student) => boolean) => members.filter(predicate).length;
@@ -155,12 +166,23 @@ function GroupColumn({ group, students, staff, settings, onStaffChange, onStatus
       <div><span>팀</span><strong>싱어 {count((student) => student.team === "SINGER")} · 세션 {count((student) => student.team === "SESSION")}</strong></div>
       <div><span>예배</span><strong>1부 {count((student) => student.serviceDepartment === "FIRST")} · 2부 {count((student) => student.serviceDepartment === "SECOND")}</strong></div>
     </div>
+    <label className="staff-picker">
+      <span className="staff-picker-heading">섬김</span>
+      <select className="field staff-select" aria-label={group.name + " 섬김 선택"}
+        disabled={disabled || !members.length} value={group.servantId ?? ""}
+        onChange={event => onServantChange(event.target.value || undefined)}>
+        <option value="">미지정</option>
+        {members.map(member => <option key={member.id} value={member.id}>
+          {member.name} · {gradeLabel(member.grade)} · {member.serviceDepartment === "FIRST" ? "1부" : "2부"}
+        </option>)}
+      </select>
+    </label>
     <div className="staff-picker">
       <div className="staff-picker-heading"><span>담당 스탭</span><small>{group.staffIds.length ? `${group.staffIds.length}명 배정` : "미지정"}</small></div>
       <select className="field staff-select" value="" aria-label={`${group.name} 담당 스탭 선택`} onChange={(event) => event.target.value && onStaffChange([...group.staffIds, event.target.value])}><option value="">스탭 추가하기</option>{staff.filter((item) => !group.staffIds.includes(item.id)).map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select>
       {group.staffIds.length ? <div className="staff-chips">{group.staffIds.map((id) => { const name = staff.find((item) => item.id === id)?.name ?? "알 수 없음"; return <button className="staff-chip" type="button" aria-label={`${name} 배정 해제`} key={id} onClick={() => onStaffChange(group.staffIds.filter((staffId) => staffId !== id))}><span>{name}</span><b aria-hidden="true">×</b></button>; })}</div> : null}
     </div>
-    <div className="student-stack">{members.sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name, "ko")).map((student) => <div key={student.id}><StudentCard student={student} /><StudentStatusButton id={student.id} active revision={student.updatedAt} onChanged={onStatusChanged} /></div>)}</div>
+    <div className="student-stack">{members.sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name, "ko")).map((student) => <div key={student.id}>{group.servantId === student.id && <strong className="staff-chip">섬김</strong>}<StudentCard student={student} /><StudentStatusButton id={student.id} active revision={student.updatedAt} onChanged={onStatusChanged} /></div>)}</div>
   </article>;
 }
 function StudentCard({ student }: { student: Student }) { const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `student:${student.id}` }); return <button ref={setNodeRef} {...listeners} {...attributes} className={`student-card ${isDragging ? "dragging" : ""}`} style={{ transform: transform ? `translate3d(${transform.x}px,${transform.y}px,0)` : undefined }}><strong>{student.name}</strong><span>{gradeLabel(student.grade)} · {student.gender === "FEMALE" ? "여" : "남"} · {student.team === "SINGER" ? "싱어" : "세션"}</span></button>; }
