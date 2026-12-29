@@ -349,3 +349,35 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+.assignment-actions, .student-pool header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.student-pool {
+  background: #e5efed;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  padding: 16px;
+  min-width: 0;
+}
+.student-pool.pool-over { border-color: var(--green); background: var(--green-soft); }
+.student-pool h3 { margin: 0; }
+.student-pool header span, .group-board small { color: var(--muted); font-size: 13px; }
+.student-pool input { margin-top: 12px; width: 100%; }
+.pool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 8px;
+  max-height: 300px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.pool-item { display: flex; align-items: center; gap: 5px; background: white; border-radius: 10px; padding-right: 7px; }
+.pool-item .student-card { border: 0; min-width: 0; }
+.move-menu { background: white; color: var(--green-dark); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; padding: 6px; max-width: 86px; }
+.grouping-layout .group-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); align-items: start; }
+.grouping-layout .group-column { min-width: 0; }
+.grouping-layout .group-column .student-stack:empty::after { content: "여기에 놓기"; text-align: center; padding: 18px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); }

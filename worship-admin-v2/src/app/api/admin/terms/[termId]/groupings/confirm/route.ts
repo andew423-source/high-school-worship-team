@@ -8,6 +8,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ ter
   const parsed = schema.safeParse(await request.json().catch(() => null)); if (!parsed.success) return apiError("확정 요청을 확인해주세요.");
   const { data: source } = await context.supabase.from("grouping_versions").select("id,term_id,warnings").eq("id", parsed.data.versionId).eq("term_id", termId).maybeSingle();
   if (!source) return apiError("편성안을 찾을 수 없습니다.", 404, "not_found");
+  const [roster, members] = await Promise.all([
+    context.supabase.from("term_students").select("id").eq("term_id", termId).eq("active", true),
+    context.supabase.from("group_student_members").select("term_student_id").eq("version_id", source.id),
+  ]);
+  if (!roster.data || !members.data) return apiError("배정 상태를 확인하지 못했습니다.", 500);
+  const assigned = new Set(members.data.map(row => row.term_student_id));
+  if (!roster.data.length || roster.data.some(row => !assigned.has(row.id))) {
+    return apiError("미배정 학생을 모두 배정하고 저장한 뒤 확정해주세요.", 409, "unassigned_student");
+  }
   const warnings = Array.isArray(source.warnings) ? source.warnings as string[] : [];
   if (warnings.length && !parsed.data.force) return Response.json({ error: { code: "confirmation_required", message: "경고가 있는 편성안입니다." }, warnings, revision: parsed.data.expectedRevision }, { status: 409 });
   const { data, error } = await context.supabase.rpc("confirm_grouping_version", { p_version_id: parsed.data.versionId, p_expected_revision: parsed.data.expectedRevision, p_ignored_warnings: parsed.data.force ? warnings : [] });
