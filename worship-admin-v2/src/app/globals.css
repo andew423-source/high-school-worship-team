@@ -378,6 +378,16 @@ button { cursor: pointer; }
 .pool-item { display: flex; align-items: center; gap: 5px; background: white; border-radius: 10px; padding-right: 7px; }
 .pool-item .student-card { border: 0; min-width: 0; }
 .move-menu { background: white; color: var(--green-dark); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; padding: 6px; max-width: 86px; }
-.grouping-layout .group-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); align-items: start; }
-.grouping-layout .group-column { min-width: 0; }
+.grouping-layout { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.grouping-layout .group-board {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(184px, 1fr);
+  align-items: start;
+  gap: 10px;
+  overflow-x: auto;
+}
+.grouping-layout .group-column { min-width: 0; padding: 12px; }
+.grouping-layout .student-stack { grid-template-columns: minmax(0, 1fr); }
+.grouping-layout .staff-select { min-width: 0; width: 100%; }
 .grouping-layout .group-column .student-stack:empty::after { content: "여기에 놓기"; text-align: center; padding: 18px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); }
