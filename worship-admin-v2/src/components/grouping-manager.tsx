@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { gradeLabel } from "@/domain/grade";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -18,6 +19,7 @@ type Payload = { students: Student[]; staff: Staff[]; rules: Rule[]; version: Ve
 const defaults: Settings = { groupCount: 6, studentMin: 1, studentMax: 8, staffMin: 1, staffMax: 2, clusterGender: false, clusterGrade: false, splitTeam: false };
 
 export function GroupingManager({ termId }: { termId: string }) {
+  const queryClient = useQueryClient();
   const [payload, setPayload] = useState<Payload | null>(null);
   const [settings, setSettings] = useState(defaults);
   const [dirty, setDirty] = useState(false);
@@ -40,7 +42,6 @@ export function GroupingManager({ termId }: { termId: string }) {
     const data = result.data as Payload;
     if (rulesOnly) {
       setPayload(current => current ? { ...current, rules: data.rules } : data);
-      
       return;
     }
     setDirty(false);
@@ -80,7 +81,12 @@ export function GroupingManager({ termId }: { termId: string }) {
     try {
     let response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     let result = await response.json().catch(() => null);
-    if (response.status === 409 && result?.warnings?.length && confirmText && window.confirm(`${confirmText}\n\n${result.warnings.join("\n")}`)) {
+    if (response.status === 409 && result?.warnings?.length && confirmText) {
+      if (!window.confirm(`${result.warnings.join("\n")}\n\n${confirmText}`)) {
+        setWarnings(result.warnings);
+        setMessage("취소했습니다. 기존 편성은 유지됩니다.");
+        return false;
+      }
       response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(body as object), force: true }) });
       result = await response.json().catch(() => null);
     }
@@ -122,8 +128,11 @@ export function GroupingManager({ termId }: { termId: string }) {
   }
   async function confirmVersion() {
     if (!payload?.version || payload.version.kind === "CONFIRMED") return;
-    const ok = await request(`/api/admin/terms/${termId}/groupings/confirm`, { versionId: payload.version.id, expectedRevision: payload.version.revision }, "경고를 확인하고 이 편성안을 확정할까요?");
-    if (ok) setMessage("조 편성을 확정했습니다. 이제 출결에서 담당 조가 연결됩니다.");
+    const ok = await request(`/api/admin/terms/${termId}/groupings/confirm`, { versionId: payload.version.id, expectedRevision: payload.version.revision, unassignedCount: unassigned.length }, "위 내용을 확인하고 이 편성안을 확정할까요?");
+    if (ok) {
+      await queryClient.invalidateQueries({ queryKey: ["attendance", termId] });
+      setMessage("조 편성을 확정했습니다. 출결에서 확인해주세요.");
+    }
   }
   async function addRule() {
     setBusy(true);
@@ -171,6 +180,9 @@ export function GroupingManager({ termId }: { termId: string }) {
   const servantsChanged = savedServants.length !== selectedServants.length ||
     selectedServants.some(id => !savedServants.includes(id));
 
+  const assignedCount = (payload?.students.length ?? 0) - unassigned.length;
+  const needsSave = dirty || servantsChanged || !payload?.version;
+  const confirmed = payload?.version?.kind === "CONFIRMED" && !needsSave;
   if (!payload) return <section className="panel"><p>조 편성 데이터를 불러오는 중입니다.</p></section>;
   return <div className="grouping-layout">
     {message ? <div className={message.includes("못") || message.includes("확인") ? "error-banner" : "success-banner"}>{message}</div> : null}
@@ -203,10 +215,17 @@ export function GroupingManager({ termId }: { termId: string }) {
       <summary>편성 조건 확인 · {warnings.length}건</summary>
       {warnings.map(warning => <div key={warning}>{warning}</div>)}
     </details>}
-    {groups.length ? <div className="sticky-actions">{payload.version ? <>{servantsChanged && <strong>섬김 변경 · 수동 수정본을 저장해주세요</strong>}<span>v{payload.version.version_no} · {payload.version.kind === "CONFIRMED" ? "확정본" : payload.version.kind === "AUTO_DRAFT" ? "자동 초안" : "수동 수정본"}</span></> : <span>새 수동 초안</span>}
+    {groups.length ? <div className="sticky-actions" style={{flexWrap:"wrap"}}>
+      {message && <small role="status">{message}</small>}
+      {unassigned.length > 0 && <strong>미배정 학생은 출결에서 제외됩니다.</strong>}{payload.version ? <>{servantsChanged && <strong>섬김 변경 · 수동 수정본을 저장해주세요</strong>}<span>v{payload.version.version_no} · {payload.version.kind === "CONFIRMED" ? "확정본" : payload.version.kind === "AUTO_DRAFT" ? "자동 초안" : "수동 수정본"}</span></> : <span>새 수동 초안</span>}
       <span>미배정 {unassigned.length}명</span>{groups.length !== settings.groupCount && <strong>조 수를 되돌리거나 새 편성을 시작해주세요.</strong>}
       <button className="button button-secondary" disabled={busy || groups.length !== settings.groupCount} onClick={saveDraft}>{dirty ? "초안 저장" : "수동 수정본 저장"}</button>
-      {payload.version && payload.version.kind !== "CONFIRMED" ? <button className="button button-primary" disabled={busy || dirty || servantsChanged || unassigned.length > 0} onClick={confirmVersion}>이 편성 확정</button> : null}</div> : null}
+      {confirmed ? <a className="button button-primary" href={`/admin/terms/${termId}/attendance`}>출결 열기</a>
+        : needsSave ? <strong>초안을 저장하면 확정할 수 있습니다.</strong>
+        : !assignedCount ? <strong>학생을 배정해주세요.</strong>
+        : <button className="button button-primary" disabled={busy} onClick={confirmVersion}>
+          {unassigned.length ? "배정된 " + assignedCount + "명만 확정" : "이 편성 확정"}
+        </button>}</div> : null}
   </div>;
 }
 
