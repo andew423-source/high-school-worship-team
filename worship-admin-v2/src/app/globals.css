@@ -391,3 +391,16 @@ button { cursor: pointer; }
 .grouping-layout .student-stack { grid-template-columns: minmax(0, 1fr); }
 .grouping-layout .staff-select { min-width: 0; width: 100%; }
 .grouping-layout .group-column .student-stack:empty::after { content: "여기에 놓기"; text-align: center; padding: 18px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); }
+
+.stage-grade-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 16px;
+  background: var(--green-soft);
+  border-radius: 12px;
+}
+.stage-grade-tools .field { width: 90px; }
+.stage-grade-tools span { color: var(--muted); font-size: 13px; margin-right: auto; }

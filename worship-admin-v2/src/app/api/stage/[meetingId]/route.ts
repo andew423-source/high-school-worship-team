@@ -1,3 +1,4 @@
+import { rosterGrade } from "@/domain/grade";
 import { apiError, dataResponse, getOperationalApiContext } from "@/lib/api";
 import { loadStageHistory } from "@/lib/stage-history";
 
@@ -10,7 +11,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ mee
   }
   if (!plan) return apiError("등단 주차를 찾을 수 없습니다. 마이그레이션 적용 여부를 확인해주세요.", 404, "not_found");
   const [{ data: roster }, { data: staff }, { data: attendance }, { data: availability }, { data: version }, { data: historicalNames, error: historicalNamesError }, history] = await Promise.all([
-    context.supabase.from("term_students").select("id,gender,service_department,team,is_student_leader,active,students(name)").eq("term_id", plan.term_id),
+    context.supabase.from("term_students").select("id,grade,note,gender,service_department,team,is_student_leader,active,students(name)").eq("term_id", plan.term_id),
     context.supabase.from("staff").select("id,name,gender,singer_capable,preferred_service,default_stage_role,exclude_from_auto_singer,is_default_stage_leader,active").eq("active", true).order("name"),
     context.supabase.rpc("get_stage_attendance", { p_plan_id: plan.id }),
     context.supabase.from("stage_staff_availability").select("staff_id,present,stage_role,updated_at").eq("plan_id", plan.id),
@@ -31,6 +32,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ mee
     const ids = (services as Array<{ id: string }>).map((service) => service.id);
     if (ids.length) assignments = (await context.supabase.from("stage_assignments").select("service_id,person_type,term_student_id,staff_id,role,side,position_order,reason,is_manual").in("service_id", ids)).data ?? [];
   }
-  const students = (roster ?? []).flatMap((item) => { const student = Array.isArray(item.students) ? item.students[0] : item.students; const name = student?.name ?? namesById.get(item.id); return name ? [{ id: item.id, active: item.active, name, gender: item.gender, department: item.service_department, team: item.team, isStudentLeader: item.is_student_leader }] : []; });
+  const students = (roster ?? []).flatMap((item) => { const student = Array.isArray(item.students) ? item.students[0] : item.students; const name = student?.name ?? namesById.get(item.id); return name ? [{ id: item.id, grade: rosterGrade(item), active: item.active, name, gender: item.gender, department: item.service_department, team: item.team, isStudentLeader: item.is_student_leader }] : []; });
   return dataResponse({ plan, students, staff: staff ?? [], attendance: attendance ?? [], availability: availability ?? [], version, services, assignments, candidates, overrides, history }, { warnings: version?.warnings ?? [], revision: version?.revision ?? null });
 }
